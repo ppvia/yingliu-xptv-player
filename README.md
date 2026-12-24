@@ -16,7 +16,7 @@
 - `cloudflare/`：直接部署到用户 Cloudflare 账户的独立 SPA + Worker，不依赖 Sites 服务。
 - `worker/index.ts`：Sites/Vinext 的同一业务接口入口。
 
-黄果短剧使用维护版扩展仓库 <https://github.com/ppvia/huangguo-xptv-extension>。野果短剧来自 <https://yeguodj.com/>。播放器的 `/api/image` 会保留图片 CDN 的签名参数并用站点使用的 AES-CBC 参数解密封面；视频由浏览器直接访问源站。黄果分类、搜索、剧集解析与封面解密使用 Worker 接口，野果 JSON API 则由浏览器直连。
+黄果短剧使用维护版扩展仓库 <https://github.com/ppvia/huangguo-xptv-extension>，已适配新版 `/video/{id}/` 页面及 ECDH + AES-GCM 加密播放接口。野果短剧来自 <https://yeguodj.com/>。播放器的 `/api/image` 会保留图片 CDN 的签名参数并用站点使用的 AES-CBC 参数解密封面；视频由浏览器直接访问源站。黄果分类、搜索、剧集解析与封面解密使用 Worker 接口，野果 JSON API 则由浏览器直连。
 
 兼容性不是“所有 JS 都能运行”：依赖 XPTV 原生 WebView 嗅探、专用插件、浏览器 Cookie 持久化和其他未实现宿主 API 的源可能失败；网盘源提供分享链接，不实现网盘登录、转存或解锁。小雅需公开 HTTPS 域名；本机/内网 IP 与自定义端口不走服务端请求。源站封禁、验证码、过期接口、加密封面、DRM 或浏览器不支持的视频编码不会由本项目自动解决。HLS 通过 .m3u8 URL 识别，无扩展名的 HLS 地址可能需要手动适配。
 

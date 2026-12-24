@@ -5,6 +5,7 @@ export type SourceConfig={title:string;site?:string;tabs?:{name:string;ext?:Reco
 export type PlayInfo={urls:string[];headers?:Record<string,string>[]|Record<string,string>};
 export type Source={id:string;name:string;kind:string;path:string};
 const repositorySources:Source[]=[
+  {id:'yeguodj',name:'野果短剧',kind:'短剧 · 内置扩展',path:'builtin:yeguodj'},
   {id:'huangguo',name:'黄果短剧',kind:'短剧 · 自维护扩展',path:'https://raw.githubusercontent.com/ppvia/huangguo-xptv-extension/main/js/huangguo.js'},
 ];
 export const sources:Source[]=[
@@ -15,6 +16,26 @@ export const demoCard:Card={vod_id:'demo',vod_name:'Big Buck Bunny · 播放测�
 export function mediaURL(url:string,headers:Record<string,string>={}) {return '/api/media?'+new URLSearchParams({url,h:JSON.stringify(headers)});}
 export function imageURL(url:string,headers:Record<string,string>={}) {return '/api/image?'+new URLSearchParams({url,h:JSON.stringify(headers)});}
 export function safeHttp(url:string){try{return ['http:','https:'].includes(new URL(url).protocol);}catch{return false;}}
+// Yeguodj's JSON API allows browser CORS, while its Nuxt payload endpoints
+// reject Worker requests. Keep this built-in source entirely browser-direct.
+async function directYeguodj(payload:any){
+  const u=new URL(String(payload.url||''));
+  if(u.protocol!=='https:'||!(u.hostname==='yeguodj.com'||u.hostname.endsWith('.yeguodj.com')))throw new Error('野果扩展请求地址无效');
+  for(const [key,value] of Object.entries(payload.params||{}))u.searchParams.set(key,String(value));
+  const method=String(payload.method||'GET').toUpperCase();
+  const headers=new Headers(payload.headers||{});
+  for(const name of ['origin','user-agent','referer'])headers.delete(name);
+  let body:string|undefined;
+  if(method==='POST'&&payload.data!==undefined){
+    if(typeof payload.data==='string')body=payload.data;
+    else if((headers.get('content-type')||'').includes('application/x-www-form-urlencoded'))body=new URLSearchParams(payload.data).toString();
+    else{body=JSON.stringify(payload.data);if(!headers.has('content-type'))headers.set('content-type','application/json');}
+  }
+  const response=await fetch(u,{method,headers,body,credentials:'omit',signal:AbortSignal.timeout(35000)});
+  const data=await response.text();if(data.length>5*1024*1024)throw new Error('野果接口响应过大');
+  const safeHeaders:Record<string,string>={};for(const key of ['content-type','location']){const value=response.headers.get(key);if(value)safeHeaders[key]=value;}
+  return {data,status:response.status,headers:safeHeaders,url:response.url};
+}
 export class ExtensionClient {
   worker:Worker;
   next=0;
@@ -25,9 +46,12 @@ export class ExtensionClient {
     this.worker.onmessage=async({data:m})=>{
       if(m.kind==='network') {
         try {
-          const response=await fetch('/api/network',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload),signal:AbortSignal.timeout(35000)});
-          const data=await response.json() as {error?:string};
-          if(!response.ok)throw new Error(data.error||'源站请求失败');
+          const data=this.sourceId==='yeguodj'?await directYeguodj(m.payload):await (async()=>{
+            const response=await fetch('/api/network',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(m.payload),signal:AbortSignal.timeout(35000)});
+            const result=await response.json() as {error?:string};
+            if(!response.ok)throw new Error(result.error||'源站请求失败');
+            return result;
+          })();
           if(!this.closed)this.worker.postMessage({kind:'rpc-result',id:m.id,result:data});
         }catch(e){if(!this.closed)this.worker.postMessage({kind:'rpc-result',id:m.id,error:(e as Error).message});}
       }else if(m.kind==='log')this.onLog(m.message);

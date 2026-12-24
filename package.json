@@ -10,13 +10,13 @@
     "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vite",
     "build": "bash scripts/build-verified.sh",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
-    "test": "node scripts/build-runtime.mjs && node scripts/test-player.mjs",
+    "test": "node scripts/build-runtime.mjs && node scripts/test-player.mjs && node scripts/test-yeguodj.mjs",
     "lint": "bash scripts/sites-env.sh -- eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate",
     "prebuild": "node scripts/build-runtime.mjs",
     "build:cloudflare": "node scripts/build-runtime.mjs && node scripts/build-cloudflare.mjs",
     "deploy:cloudflare": "wrangler deploy --config cloudflare/wrangler.jsonc",
-    "test:player": "node scripts/test-player.mjs",
+    "test:player": "node scripts/test-player.mjs && node scripts/test-yeguodj.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

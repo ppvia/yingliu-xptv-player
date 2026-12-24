@@ -1,5 +1,6 @@
 // Shared by the Sites Worker and the independently deployable Cloudflare Worker.
 import {decoyPlaylist} from './playlist';
+import yeguodjCode from './yeguodj-extension';
 const REPO='https://raw.githubusercontent.com/Yswag/xptv-extensions/main/';
 const CUSTOM_REPO='https://raw.githubusercontent.com/ppvia/huangguo-xptv-extension/main/';
 const LIMIT=5*1024*1024;
@@ -114,6 +115,7 @@ export async function handlePlayerAPI(request:Request):Promise<Response|null>{
     if(request.headers.get('sec-fetch-site')==='cross-site')return json({error:'不允许跨站调用'},403);
     if(url.pathname==='/api/source'&&request.method==='GET'){
       let path=url.searchParams.get('path')||'';
+      if(path==='builtin:yeguodj')return json({code:yeguodjCode,path});
       let sourceBase=REPO;
       if(path.startsWith('https://')){
         const u=new URL(path);

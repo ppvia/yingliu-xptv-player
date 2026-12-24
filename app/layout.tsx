@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./player-ui.css";
 
 export const metadata: Metadata = {
   title: "映流 · 在线播放器",

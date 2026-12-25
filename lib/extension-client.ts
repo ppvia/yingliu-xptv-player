@@ -1,3 +1,4 @@
+import {readCache,writeCache} from './cache';
 export type Card={vod_id:string;vod_name:string;vod_pic?:string;vod_remarks?:string;vod_duration?:string;ext?:Record<string,unknown>};
 export type Track={name:string;pan?:string;ext?:Record<string,unknown>};
 export type TrackGroup={title:string;tracks:Track[]};
@@ -11,8 +12,25 @@ const repositorySources:Source[]=[
 export const sources:Source[]=[
   ...repositorySources,
 ];
-export const TEST_URL='https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8';
-export const demoCard:Card={vod_id:'demo',vod_name:'Big Buck Bunny · 播放测试',vod_remarks:'公开 HLS 测试流 · 非片库内容',ext:{demo:true}};
+// The Cloudflare build serves the Worker script under a content-hashed name
+// so it can be cached forever; other builds use the stable public path.
+declare const __EXT_WORKER__:string|undefined;
+const WORKER_URL=typeof __EXT_WORKER__==='string'?__EXT_WORKER__:'/extension-worker.js';
+const CODE_FRESH=6*60*60*1000;
+// Extension scripts change rarely. Reuse the stored copy at once and refresh
+// it in the background, so opening a source does not wait for GitHub.
+async function fetchCode(path:string){
+  const response=await fetch('/api/source?'+new URLSearchParams({path}),{signal:AbortSignal.timeout(25000)});
+  const result=await response.json() as {code:string;error?:string};if(!response.ok)throw new Error(result.error||'无法加载扩展');
+  if(typeof result.code!=='string')throw new Error('扩展内容无效');
+  writeCache('code:'+path,result.code);return result.code;
+}
+async function extensionCode(path:string){
+  if(path==='builtin:yeguodj')return (await import('./yeguodj-extension')).default;
+  const cached=readCache<string>('code:'+path);
+  if(cached&&typeof cached.value==='string'){if(cached.age>CODE_FRESH)void fetchCode(path).catch(()=>{});return cached.value;}
+  return fetchCode(path);
+}
 export function mediaURL(url:string,headers:Record<string,string>={}) {return '/api/media?'+new URLSearchParams({url,h:JSON.stringify(headers)});}
 export function imageURL(url:string,headers:Record<string,string>={}) {return '/api/image?'+new URLSearchParams({url,h:JSON.stringify(headers)});}
 export function safeHttp(url:string){try{return ['http:','https:'].includes(new URL(url).protocol);}catch{return false;}}
@@ -42,7 +60,7 @@ export class ExtensionClient {
   closed=false;
   pending=new Map<number,{resolve:(x:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   constructor(public sourceId:string,public onLog:(msg:string)=>void=()=>{}) {
-    this.worker=new Worker('/extension-worker.js');
+    this.worker=new Worker(WORKER_URL);
     this.worker.onmessage=async({data:m})=>{
       if(m.kind==='network') {
         try {
@@ -73,10 +91,9 @@ export class ExtensionClient {
     });
   }
   async load(path:string,config:Record<string,unknown>={}){
-    const response=await fetch('/api/source?'+new URLSearchParams({path}),{signal:AbortSignal.timeout(25000)});
-    const result=await response.json() as {code:string;error?:string};if(!response.ok)throw new Error(result.error||'无法加载扩展');
+    const code=await extensionCode(path);
     let cache={};try{cache=JSON.parse(sessionStorage.getItem('xptv-cache:'+this.sourceId)||'{}');}catch{}
-    return this.send({kind:'load',code:result.code,config,cache}) as Promise<SourceConfig>;
+    return this.send({kind:'load',code,config,cache}) as Promise<SourceConfig>;
   }
   call<T>(method:string,args:Record<string,unknown>={}):Promise<T>{return this.send({kind:'call',method,args});}
   stop(message='已切换视频源') {this.closed=true;this.worker.terminate();for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(new Error(message));}this.pending.clear();}

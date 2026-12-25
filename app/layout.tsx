@@ -3,8 +3,8 @@ import "./globals.css";
 import "./player-ui.css";
 
 export const metadata: Metadata = {
-  title: "映流 · 在线播放器",
-  description: "加载 XPTV 视频源，浏览、搜索与在线播放。",
+  title: "映流 - 热门短剧免费在线观看",
+  description: "映流短剧播放器：野果短剧、黄果短剧热门剧集免费在线观看，打开即看，全集连播，支持搜索、分类和断点续看。",
   other: {
     "codex-preview": "development",
   },
@@ -20,8 +20,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN" className="dark">
-      <body className="antialiased">{children}</body>
+    <html lang="zh-CN">
+      <body>{children}</body>
     </html>
   );
 }

@@ -88,8 +88,16 @@ async function apiPost(path, data) {
     return decryptResponse(JSON.parse(response.data))
 }
 
+// getConfig and the home list both read the home page; share one request.
+let homeRequest = null
+let homeTime = 0
 async function homeData() {
-    return apiPost('/api/home/homePage', {})
+    if (!homeRequest || Date.now() - homeTime > 120000) {
+        homeTime = Date.now()
+        homeRequest = apiPost('/api/home/homePage', {})
+        homeRequest.catch(() => { homeRequest = null })
+    }
+    return homeRequest
 }
 
 async function getLocalInfo() {

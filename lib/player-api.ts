@@ -30,7 +30,7 @@ async function validateDNS(u:URL){
   if(!records.length||records.some(x=>!publicIPv4(x.data)))throw new Error('域名不可解析或指向受限地址');
   const v6data=await v6.json() as {Answer?:{type:number;data:string}[]};
   if(v6data.Answer?.some(x=>x.type===28&&!/^[23][0-9a-f]{3}:/i.test(x.data)))throw new Error('域名指向受限 IPv6 地址');
-  if(dnsCache.size>1000)dnsCache.clear();dnsCache.set(host,Date.now()+30000);
+  if(dnsCache.size>1000)dnsCache.clear();dnsCache.set(host,Date.now()+300000);
 }
 function outgoingHeaders(input:Record<string,string>={}){
   const h=new Headers();
@@ -81,6 +81,7 @@ function imageType(bytes:Uint8Array){
   if(bytes[0]===0x89&&bytes[1]===0x50&&bytes[2]===0x4e&&bytes[3]===0x47)return 'image/png';
   if(bytes[0]===0x52&&bytes[1]===0x49&&bytes[2]===0x46&&bytes[3]===0x46&&bytes[8]===0x57&&bytes[9]===0x45&&bytes[10]===0x42&&bytes[11]===0x50)return 'image/webp';
   if(bytes[0]===0x47&&bytes[1]===0x49&&bytes[2]===0x46)return 'image/gif';
+  if(bytes[4]===0x66&&bytes[5]===0x74&&bytes[6]===0x79&&bytes[7]===0x70&&bytes[8]===0x61&&bytes[9]===0x76&&bytes[10]===0x69)return 'image/avif';
   return '';
 }
 async function decryptHuangguoImage(bytes:Uint8Array){
@@ -127,8 +128,10 @@ export async function handlePlayerAPI(request:Request):Promise<Response|null>{
         else throw new Error('请填写已允许的 GitHub XPTV 扩展地址');
       }
       if(!/^(js\/[a-zA-Z\d_-]+\.js|subs\/[a-zA-Z\d_-]+\.json)$/.test(path))throw new Error('仅支持指定仓库 js/ 和 subs/ 目录内的文件');
-      const r=await fetch(sourceBase+path,{signal:AbortSignal.timeout(15000)});
-      if(!r.ok)throw new Error('GitHub 源码下载失败：HTTP '+r.status);
+      // raw.githubusercontent.com is sometimes unavailable; jsDelivr mirrors the same file.
+      const mirror=sourceBase.replace('https://raw.githubusercontent.com/','https://cdn.jsdelivr.net/gh/').replace(/\/main\/$/,'@main/');
+      let r=await fetch(sourceBase+path,{signal:AbortSignal.timeout(15000)}).catch(()=>null);
+      if(!r||!r.ok){await r?.body?.cancel();const status=r?.status;r=await fetch(mirror+path,{signal:AbortSignal.timeout(15000)}).catch(()=>null);if(!r||!r.ok)throw new Error('GitHub 源码下载失败：HTTP '+(status||r?.status||'超时'));}
       const code=await boundedText(r,2*1024*1024);
       if(path.endsWith('.json'))return json({sites:JSON.parse(code).sites||[]});
       return json({code,path});
@@ -195,8 +198,10 @@ export async function handlePlayerAPI(request:Request):Promise<Response|null>{
       const {response:r,url:finalURL}=await upstream(raw,{headers,method:request.method});
       if(!r.ok){await r.body?.cancel();return json({error:`图片源返回 HTTP ${r.status}`},502);}
       const bytes=await boundedBytes(r,8*1024*1024);const decoded=await decryptHuangguoImage(bytes);
-      const output=new Headers({'Cache-Control':'private, max-age=300','X-Content-Type-Options':'nosniff'});
-      const ct=imageType(decoded)||r.headers.get('content-type')||'application/octet-stream';output.set('Content-Type',ct);
+      // Only bytes that really are an image are returned from this origin.
+      // A cover never changes for a given URL, so let it be kept for a month.
+      const ct=imageType(decoded);if(!ct)return json({error:'图片源返回的不是图片'},502);
+      const output=new Headers({'Cache-Control':'max-age=2592000, immutable','Content-Type':ct,'X-Content-Type-Options':'nosniff'});
       if(request.method==='HEAD')return new Response(null,{status:r.status,headers:output});
       const body=decoded.buffer.slice(decoded.byteOffset,decoded.byteOffset+decoded.byteLength) as ArrayBuffer;
       return new Response(body,{status:r.status,headers:output});

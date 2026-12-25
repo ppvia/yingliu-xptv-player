@@ -1,6 +1,6 @@
 # 映流 · XPTV Web Player
 
-映流是一个支持野果短剧与黄果短剧的网页播放器。首页是片库（继续观看、分类、搜索、滚动加载），点开一部剧进入独立的观看页（播放器、选集、多线路、分享、断点续看）。页面不展示解析得到的播放地址。野果为默认视频源，黄果保留自维护扩展。
+映流是一个支持野果短剧与黄果短剧的网页播放器。首页是片库（继续观看、分类、右上角图标展开的搜索、滚动加载），点开一部剧进入独立的观看页（播放器、选集、多线路、分享、断点续看）。页面不展示解析得到的播放地址。野果为默认视频源，黄果保留自维护扩展。
 
 ## 怎么用
 
@@ -16,7 +16,8 @@
 
 ## 分享与公开访问
 
-- 页面带标题、描述、Open Graph / Twitter 卡片、图标和 PWA 清单（可“添加到主屏幕”）。Worker 按地址填写分享信息：`/watch/...?n=剧名` 的链接预览会显示该剧名。
+- 结构按搜索引擎友好的方式组织：每页只有一个 `h1`，视频源、分类、海报和面包屑都是带 `href` 的真实链接；标题、描述、canonical、分享标签和 schema.org 数据（WebSite + SearchAction、CollectionPage / TVSeries、BreadcrumbList）随页面更新，Worker 在首个响应里就按地址填好标题和描述；公开模式下提供 `/sitemap.xml`。片单本身由浏览器渲染，不执行脚本的爬虫只能读到标题、描述和导航。
+- 页面带 Open Graph / Twitter 卡片、图标和 PWA 清单（可“添加到主屏幕”）。Worker 按地址填写分享信息：`/watch/...?n=剧名` 的链接预览会显示该剧名。
 - 未设置 `PUBLIC_SITE` 时整站需要访问密码，此时聊天软件和搜索引擎读不到页面（`robots.txt` 为全站禁止）。要对外推广，把 Worker 变量 `PUBLIC_SITE` 设为 `1`：页面、封面接口和扩展脚本接口对所有人开放，`/api/network` 只对 `PUBLIC_RELAY_HOSTS` 列出的源站域名（默认 `huangguoai.com`）免密码，其他目标和 `/api/media` 仍然需要密码，不会成为匿名代理。`cloudflare/wrangler.jsonc` 当前已设为公开；删掉 `vars` 里的 `PUBLIC_SITE` 即恢复全站密码。
 - `scripts/make-brand-assets.mjs` 重新生成图标和分享图（`public/og.png`）。
 

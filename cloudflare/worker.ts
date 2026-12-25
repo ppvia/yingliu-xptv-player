@@ -2,6 +2,7 @@ import {handlePlayerAPI} from '../lib/player-api';
 interface Env { ASSETS:{fetch:(r:Request)=>Promise<Response>}; PLAYER_ACCESS_KEY?:string; PUBLIC_SITE?:string; PUBLIC_RELAY_HOSTS?:string; }
 interface Context { waitUntil(promise:Promise<unknown>):void; }
 const SITE='映流';
+const SOURCES:Record<string,string>={yeguodj:'野果短剧',huangguo:'黄果短剧'};
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 async function passwordMatches(request:Request,key:string){
   let password='';try{const auth=request.headers.get('authorization')||'';if(auth.startsWith('Basic '))password=atob(auth.slice(6)).split(':').slice(1).join(':');}catch{}
@@ -22,11 +23,21 @@ async function relayAllowed(request:Request,hosts:string){
 async function sharePage(response:Response,url:URL,indexable:boolean){
   let title=`${SITE} - 热门短剧免费在线观看`;
   let description=`${SITE}短剧播放器：野果短剧、黄果短剧热门剧集免费在线观看，打开即看，全集连播，支持搜索、分类和断点续看，手机电脑都流畅。`;
+  const clean=(value:string|null)=>(value||'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,60);
+  // Canonical addresses keep only the parameters that select content.
+  const keep=new URLSearchParams();
   if(url.pathname.startsWith('/watch/')){
-    const name=(url.searchParams.get('n')||'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,60);
-    if(name){title=`《${name}》全集免费在线观看 - ${SITE}短剧`;description=`在${SITE}免费在线观看短剧《${name}》全集，高清流畅，自动连播，支持断点续看。`;}
+    const name=clean(url.searchParams.get('n'));
+    if(name){keep.set('n',name);title=`《${name}》全集免费在线观看 - ${SITE}短剧`;description=`在${SITE}免费在线观看短剧《${name}》全集，高清流畅，自动连播，支持断点续看。`;}
+    const ext=url.searchParams.get('x');if(ext)keep.set('x',ext);
+  }else{
+    const source=SOURCES[url.searchParams.get('s')||'']||'';const term=clean(url.searchParams.get('q'));
+    for(const key of ['s','c','q']){const value=url.searchParams.get(key);if(value)keep.set(key,value);}
+    if(term){title=`“${term}”短剧搜索结果 - ${SITE}短剧`;description=`在${SITE}搜索“${term}”相关短剧，全集免费在线观看。`;}
+    else if(source){title=`${SITE} - ${source}热门短剧在线观看`;description=`${SITE}短剧：${source}热门短剧免费在线观看，打开即看，全集连播，支持搜索、分类和断点续看。`;}
   }
-  const canonical=url.origin+url.pathname+(url.pathname.startsWith('/watch/')||url.searchParams.has('q')||url.searchParams.has('s')?url.search:'');
+  const query=keep.toString();
+  const canonical=url.origin+url.pathname+(query?'?'+query:'');
   const html=(await response.text()).replaceAll('__TITLE__',escapeHTML(title)).replaceAll('__DESCRIPTION__',escapeHTML(description)).replaceAll('__URL__',escapeHTML(canonical)).replaceAll('__ORIGIN__',escapeHTML(url.origin));
   const headers=new Headers(response.headers);
   headers.delete('content-length');headers.delete('etag');headers.set('Cache-Control','no-cache');
@@ -42,7 +53,11 @@ export default {
     // target, and the media relay, still require the password, so the Worker
     // never becomes an anonymous proxy.
     const publicSite=env.PUBLIC_SITE==='1';
-    if(path==='/robots.txt')return new Response(publicSite?`User-agent: *\nAllow: /\nDisallow: /api/\n`:`User-agent: *\nDisallow: /\n`,{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'max-age=3600'}});
+    if(path==='/robots.txt')return new Response(publicSite?`User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: ${url.origin}/sitemap.xml\n`:`User-agent: *\nDisallow: /\n`,{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'max-age=3600'}});
+    if(path==='/sitemap.xml'&&publicSite){
+      const pages=['/',...Object.keys(SOURCES).slice(1).map(id=>'/?s='+id)];
+      return new Response(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${pages.map(page=>`<url><loc>${escapeHTML(url.origin+page)}</loc><changefreq>daily</changefreq></url>`).join('')}</urlset>\n`,{headers:{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'max-age=3600'}});
+    }
     if(!env.PLAYER_ACCESS_KEY)return new Response('请先配置 PLAYER_ACCESS_KEY 后再使用播放器。',{status:503});
     const open=publicSite&&(!api||path==='/api/image'||path==='/api/source'||(path==='/api/network'&&await relayAllowed(request,env.PUBLIC_RELAY_HOSTS||'huangguoai.com')));
     if(!open&&!await passwordMatches(request,env.PLAYER_ACCESS_KEY))return new Response('需要访问密码。用户名可填写 player。',{status:401,headers:{'WWW-Authenticate':'Basic realm="Yingliu Player", charset="UTF-8"','Cache-Control':'no-store'}});

@@ -43,10 +43,11 @@ const html=`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta 
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="__TITLE__"><meta name="twitter:description" content="__DESCRIPTION__"><meta name="twitter:image" content="__ORIGIN__/og.png">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="映流"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"映流短剧","alternateName":"映流","url":"__ORIGIN__/","inLanguage":"zh-CN","potentialAction":{"@type":"SearchAction","target":"__ORIGIN__/?q={search_term_string}","query-input":"required name=search_term_string"}}</script>
 <link rel="preconnect" href="https://www.yeguodj.com" crossorigin>
 ${preload.map(url=>`<link rel="modulepreload" href="${url}">`).join('')}
 <style>${css}</style></head>
-<body><div id="root"><div class="app"><header class="topbar"><div class="topbar-inner"><a class="brand" href="/"><span class="brand-mark"></span>映流</a></div></header><main class="page"><div class="catalog-head"><h1>映流短剧 · 热门短剧在线观看</h1></div><div class="grid" aria-busy="true">${skeleton}</div></main></div></div>
+<body><div id="root"><div class="app"><header class="topbar"><div class="topbar-inner"><a class="brand" href="/"><span class="brand-mark"></span>映流</a><nav class="sources" aria-label="视频源"><a href="/">野果短剧</a><a href="/?s=huangguo">黄果短剧</a></nav></div></header><main class="page"><div class="catalog-head"><h1>__TITLE__</h1></div><div class="grid" aria-busy="true">${skeleton}</div></main></div></div>
 <noscript>映流短剧需要启用 JavaScript 才能浏览和播放。</noscript>
 <script type="module" src="${entry.url}"></script></body></html>`;
 await writeFile(out+'/index.html',html);

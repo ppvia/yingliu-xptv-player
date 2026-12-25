@@ -56,6 +56,18 @@ const plainClick=(event:MouseEvent)=>!(event.metaKey||event.ctrlKey||event.shift
 const idle=(task:()=>void)=>{const w=window as Window&{requestIdleCallback?:(cb:()=>void,options?:{timeout:number})=>number};if(w.requestIdleCallback)w.requestIdleCallback(task,{timeout:2500});else setTimeout(task,800);};
 const loadPlayer=()=>import('@/lib/hls-player');
 
+// Writes the page's title, description, canonical address, share tags and schema.org data.
+function applyHead(title:string,description:string,canonical:string,schema:unknown){
+  document.title=title;
+  const set=(selector:string,attribute:string,value:string)=>document.head.querySelector(selector)?.setAttribute(attribute,value);
+  set('meta[name="description"]','content',description);set('link[rel="canonical"]','href',canonical);
+  set('meta[property="og:title"]','content',title);set('meta[property="og:description"]','content',description);set('meta[property="og:url"]','content',canonical);
+  set('meta[name="twitter:title"]','content',title);set('meta[name="twitter:description"]','content',description);
+  let script=document.getElementById('ld-page');
+  if(!script){script=document.createElement('script');script.id='ld-page';script.setAttribute('type','application/ld+json');document.head.appendChild(script);}
+  script.textContent=JSON.stringify(schema);
+}
+
 function Poster({card,eager}:{card:{vod_name:string;vod_pic?:string};eager?:boolean}){
   // The loaded address is stored with the picture it belongs to, so a poster
   // reused for another drama never shows the previous cover.
@@ -106,6 +118,7 @@ export default function PlayerApp(){
   const [videoState,setVideoState]=useState('');
   // Feedback
   const [toast,setToast]=useState('');
+  const [searchOpen,setSearchOpen]=useState(false);
 
   const session=useRef<{id:string;client:ExtensionClient;ready:Promise<SourceConfig>}|null>(null);
   const routeRef=useRef(route);
@@ -369,12 +382,37 @@ export default function PlayerApp(){
 
   const tabName=tabs[Math.min(route.view==='home'?route.cat:0,Math.max(0,tabs.length-1))]?.name||'';
   const episodeName=episode>=0?currentTracks[episode]?.name||`第 ${episode+1} 集`:'';
+  // Keep the document head in step with the page: title, description,
+  // canonical address, share tags and schema.org data for search engines.
+  const episodeTotal=currentTracks.length;
   useEffect(()=>{
-    document.title=route.view==='home'?(route.term?`“${route.term}”搜索结果 - ${SITE}短剧`:`${SITE} - ${homeSource.name}${TAGLINE}`)
-      :card?.vod_name?`《${card.vod_name}》${episodeName}在线观看 - ${SITE}短剧`:`${SITE}短剧`;
-  },[route,card?.vod_name,episodeName,homeSource.name]);
+    const origin=window.location.origin;const name=card?.vod_name||'';
+    let title:string;let description:string;let canonical:string;let data:Record<string,unknown>;
+    const crumbs=[{name:`${SITE}短剧`,url:origin+'/'},{name:homeSource.name,url:origin+hrefFor({view:'home',source:homeSource.id,cat:0,term:''})}];
+    if(route.view==='home'){
+      canonical=origin+hrefFor(route);
+      if(route.term){title=`“${route.term}”短剧搜索结果 - ${SITE}短剧`;description=`在${SITE}搜索“${route.term}”相关短剧，${homeSource.name}全集免费在线观看。`;}
+      else{
+        title=tabName&&route.cat?`${tabName} - ${homeSource.name}${TAGLINE} - ${SITE}`:`${SITE} - ${homeSource.name}${TAGLINE}`;
+        description=`${SITE}短剧：${homeSource.name}${tabName?'「'+tabName+'」':''}热门短剧免费在线观看，打开即看，全集连播，支持搜索、分类和断点续看。`;
+        if(route.cat&&tabName)crumbs.push({name:tabName,url:canonical});
+      }
+      data={'@type':'CollectionPage',name:title,url:canonical,description};
+    }else{
+      canonical=origin+hrefFor({...route,name,ext:card?.ext,ep:-1});
+      title=name?`《${name}》${episodeName?episodeName+'在线观看':'全集免费在线观看'} - ${SITE}短剧`:`${SITE}短剧`;
+      description=name?`在${SITE}免费在线观看短剧《${name}》${episodeTotal?'全 '+episodeTotal+' 集':'全集'}，高清流畅，自动连播，支持断点续看。`:`${SITE}短剧在线观看。`;
+      if(name)crumbs.push({name,url:canonical});
+      data={'@type':'TVSeries',name,url:canonical,description,inLanguage:'zh-CN',...(episodeTotal?{numberOfEpisodes:episodeTotal}:{})};
+    }
+    applyHead(title,description,canonical,{'@context':'https://schema.org','@graph':[data,{'@type':'BreadcrumbList',itemListElement:crumbs.map((crumb,index)=>({'@type':'ListItem',position:index+1,name:crumb.name,item:crumb.url}))}]});
+  },[route,card?.vod_name,card?.ext,episodeName,episodeTotal,homeSource.id,homeSource.name,tabName]);
 
   // ---- render ------------------------------------------------------------
+  // The search field stays folded behind its icon until asked for, and stays
+  // open while a search result is on screen.
+  const searching=searchOpen||(route.view==='home'&&!!route.term);
+  const closeSearch=()=>{setSearchOpen(false);setQuery('');if(route.view==='home'&&route.term)goHome({cat:0,term:''});};
   const pan=currentTracks[episode]?.pan;
   const loadingFirst=listState==='loading';
   const continueList=route.view==='home'&&!route.term?history.slice(0,12):[];
@@ -384,18 +422,19 @@ export default function PlayerApp(){
   });
 
   return <div className="app">
-    <header className="topbar"><div className="topbar-inner">
+    <header className="topbar"><div className={searching?'topbar-inner searching':'topbar-inner'}>
       <a className="brand" href={hrefFor({view:'home',source:homeSource.id,cat:0,term:''})} aria-label={`${SITE}首页`} onClick={event=>{if(!plainClick(event))return;event.preventDefault();goHome({cat:0,term:''});}}>
         <span className="brand-mark"><Play size={17} fill="currentColor"/></span>{SITE}
       </a>
-      <form className="search" role="search" onSubmit={event=>{event.preventDefault();goHome({cat:0,term:query.trim().slice(0,60)});}}>
+      {searching&&<form className="search" role="search" onSubmit={event=>{event.preventDefault();const term=query.trim().slice(0,60);if(term)goHome({cat:0,term});}}>
         <Search size={17} aria-hidden="true"/>
-        <input type="search" enterKeyHint="search" aria-label="搜索短剧" value={query} onChange={event=>setQuery(event.target.value)} placeholder={`在${homeSource.name}中搜索剧名`}/>
-        {query&&<button type="button" className="search-clear" aria-label="清除搜索" onClick={()=>{setQuery('');if(route.view==='home'&&route.term)goHome({cat:0,term:''});}}><X size={16}/></button>}
-      </form>
+        <input type="search" enterKeyHint="search" aria-label="搜索短剧" autoFocus={searchOpen} value={query} onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{if(event.key==='Escape')closeSearch();}} placeholder={`在${homeSource.name}中搜索剧名`}/>
+        <button type="button" className="search-clear" aria-label="关闭搜索" onClick={closeSearch}><X size={16}/></button>
+      </form>}
       <nav className="sources" aria-label="视频源">
-        {sources.map(item=><button key={item.id} className={homeSource.id===item.id?'active':''} aria-current={homeSource.id===item.id?'true':undefined} onClick={()=>navigate({view:'home',source:item.id,cat:0,term:''})}>{item.name}</button>)}
+        {sources.map(item=>{const target:HomeRoute={view:'home',source:item.id,cat:0,term:''};return <a key={item.id} href={hrefFor(target)} className={homeSource.id===item.id?'active':''} aria-current={homeSource.id===item.id?'page':undefined} onClick={event=>{if(!plainClick(event))return;event.preventDefault();navigate(target);}}>{item.name}</a>;})}
       </nav>
+      {!searching&&<button className="icon-button" aria-label="搜索短剧" title="搜索短剧" onClick={()=>setSearchOpen(true)}><Search size={18}/></button>}
     </div></header>
 
     {!watching&&<main className="page">
@@ -422,9 +461,9 @@ export default function PlayerApp(){
         <h1>{route.view==='home'&&route.term?`“${route.term}”的搜索结果`:`${homeSource.name}${tabName?' · '+tabName:''}`}</h1>
         <button className="ghost-button" disabled={listState!=='idle'} onClick={()=>{if(route.view==='home')void loadHome(route,true);}}><RefreshCw size={15} className={listState==='idle'?'':'spin'}/>{listState==='refreshing'?'更新中':'刷新'}</button>
       </div>
-      {tabs.length>0&&route.view==='home'&&<div className="chips" role="tablist" aria-label="分类">
-        {tabs.map((tab,index)=><button role="tab" key={index} aria-selected={route.cat===index&&!route.term} className={route.cat===index&&!route.term?'active':''} onClick={()=>navigate({view:'home',source:route.source,cat:index,term:''},!route.term)}>{tab.name}</button>)}
-      </div>}
+      {tabs.length>0&&route.view==='home'&&<nav className="chips" aria-label="短剧分类">
+        {tabs.map((tab,index)=>{const target:HomeRoute={view:'home',source:route.source,cat:index,term:''};const active=route.cat===index&&!route.term;return <a key={index} href={hrefFor(target)} aria-current={active?'page':undefined} className={active?'active':''} onClick={event=>{if(!plainClick(event))return;event.preventDefault();navigate(target,!route.term);}}>{tab.name}</a>;})}
+      </nav>}
       {listError&&<div className="notice" role="alert">{listError}<button className="ghost-button" onClick={()=>{if(route.view==='home')void loadHome(route,true);}}>重试</button></div>}
       {loadingFirst?<div className="grid" aria-busy="true">{Array.from({length:12},(_,index)=><div className="movie" key={index}><div className="poster skeleton"/><div className="skeleton line"/><div className="skeleton line short"/></div>)}</div>
         :cards.length?<div className="grid">
@@ -443,7 +482,10 @@ export default function PlayerApp(){
     </main>}
 
     {watching&&<main className="page watch-page">
-      <button className="back" onClick={()=>{if(window.history.length>1&&homeKey.current)window.history.back();else goHome();}}><ChevronLeft size={18}/>返回片库</button>
+      <nav className="crumbs" aria-label="当前位置">
+        <a className="back" href={hrefFor({view:'home',source:homeSource.id,cat:0,term:''})} onClick={event=>{if(!plainClick(event))return;event.preventDefault();if(window.history.length>1&&homeKey.current)window.history.back();else goHome();}}><ChevronLeft size={18}/>{homeSource.name}</a>
+        {card?.vod_name&&<><span aria-hidden="true">/</span><span className="crumb-current" aria-current="page">{card.vod_name}</span></>}
+      </nav>
       <div className="watch">
         <section className="screen" aria-label="播放器">
           <video ref={video} controls playsInline preload="metadata" hidden={!currentURL}
@@ -456,7 +498,7 @@ export default function PlayerApp(){
           </div>}
         </section>
         <aside className="episodes" aria-label="选集">
-          <div className="episodes-head"><strong>选集</strong><span>{currentTracks.length?`共 ${currentTracks.length} 集`:''}</span></div>
+          <div className="episodes-head"><h2>选集</h2><span>{currentTracks.length?`共 ${currentTracks.length} 集`:''}</span></div>
           {groups.length>1&&<select aria-label="剧集分组" value={group} onChange={event=>{playToken.current++;setGroup(Number(event.target.value));setEpisode(-1);setPlayInfo(null);setResolving(false);}}>
             {groups.map((item,index)=><option key={index} value={index}>{item.title||`分组 ${index+1}`}</option>)}
           </select>}

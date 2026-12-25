@@ -17,7 +17,7 @@
 ## 分享与公开访问
 
 - 页面带标题、描述、Open Graph / Twitter 卡片、图标和 PWA 清单（可“添加到主屏幕”）。Worker 按地址填写分享信息：`/watch/...?n=剧名` 的链接预览会显示该剧名。
-- 默认整站仍需访问密码，此时聊天软件和搜索引擎读不到页面（`robots.txt` 为全站禁止）。要对外推广，把 Worker 变量 `PUBLIC_SITE` 设为 `1`：页面、封面接口和扩展脚本接口对所有人开放，`/api/network` 与 `/api/media` 两个中转接口仍然需要密码，不会成为匿名代理。公开后野果（浏览器直连）无需密码即可使用，黄果在首次请求时会弹出密码框。
+- 未设置 `PUBLIC_SITE` 时整站需要访问密码，此时聊天软件和搜索引擎读不到页面（`robots.txt` 为全站禁止）。要对外推广，把 Worker 变量 `PUBLIC_SITE` 设为 `1`：页面、封面接口和扩展脚本接口对所有人开放，`/api/network` 只对 `PUBLIC_RELAY_HOSTS` 列出的源站域名（默认 `huangguoai.com`）免密码，其他目标和 `/api/media` 仍然需要密码，不会成为匿名代理。`cloudflare/wrangler.jsonc` 当前已设为公开；删掉 `vars` 里的 `PUBLIC_SITE` 即恢复全站密码。
 - `scripts/make-brand-assets.mjs` 重新生成图标和分享图（`public/og.png`）。
 
 ## 架构和支持边界

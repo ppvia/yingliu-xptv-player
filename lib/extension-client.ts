@@ -36,7 +36,8 @@ export function imageURL(url:string,headers:Record<string,string>={}) {return '/
 export function safeHttp(url:string){try{return ['http:','https:'].includes(new URL(url).protocol);}catch{return false;}}
 // Yeguodj's JSON API allows browser CORS, while its Nuxt payload endpoints
 // reject Worker requests. Keep this built-in source entirely browser-direct.
-async function directYeguodj(payload:any){
+type NetworkPayload={url?:string;method?:string;params?:Record<string,unknown>;headers?:Record<string,string>;data?:unknown};
+async function directYeguodj(payload:NetworkPayload){
   const u=new URL(String(payload.url||''));
   if(u.protocol!=='https:'||!(u.hostname==='yeguodj.com'||u.hostname.endsWith('.yeguodj.com')))throw new Error('野果扩展请求地址无效');
   for(const [key,value] of Object.entries(payload.params||{}))u.searchParams.set(key,String(value));
@@ -46,7 +47,7 @@ async function directYeguodj(payload:any){
   let body:string|undefined;
   if(method==='POST'&&payload.data!==undefined){
     if(typeof payload.data==='string')body=payload.data;
-    else if((headers.get('content-type')||'').includes('application/x-www-form-urlencoded'))body=new URLSearchParams(payload.data).toString();
+    else if((headers.get('content-type')||'').includes('application/x-www-form-urlencoded'))body=new URLSearchParams(payload.data as Record<string,string>).toString();
     else{body=JSON.stringify(payload.data);if(!headers.has('content-type'))headers.set('content-type','application/json');}
   }
   const response=await fetch(u,{method,headers,body,credentials:'omit',signal:AbortSignal.timeout(35000)});
@@ -58,7 +59,7 @@ export class ExtensionClient {
   worker:Worker;
   next=0;
   closed=false;
-  pending=new Map<number,{resolve:(x:any)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
+  pending=new Map<number,{resolve:(x:unknown)=>void;reject:(e:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
   constructor(public sourceId:string,public onLog:(msg:string)=>void=()=>{}) {
     this.worker=new Worker(WORKER_URL);
     this.worker.onmessage=async({data:m})=>{
@@ -82,20 +83,20 @@ export class ExtensionClient {
     };
     this.worker.onerror=()=>this.stop('扩展运行失败，请换源或重新加载。');
   }
-  send(message:Record<string,unknown>):Promise<any>{
+  send<T=unknown>(message:Record<string,unknown>):Promise<T>{
     if(this.closed)return Promise.reject(new Error('扩展已停止，请重新加载视频源。'));
     return new Promise((resolve,reject)=>{
       const id=++this.next;
       const timer=setTimeout(()=>this.stop('解析超时，已停止扩展。可重新加载或切换视频源。'),60000);
-      this.pending.set(id,{resolve,reject,timer});this.worker.postMessage({...message,id});
+      this.pending.set(id,{resolve:resolve as (x:unknown)=>void,reject,timer});this.worker.postMessage({...message,id});
     });
   }
   async load(path:string,config:Record<string,unknown>={}){
     const code=await extensionCode(path);
     let cache={};try{cache=JSON.parse(sessionStorage.getItem('xptv-cache:'+this.sourceId)||'{}');}catch{}
-    return this.send({kind:'load',code,config,cache}) as Promise<SourceConfig>;
+    return this.send<SourceConfig>({kind:'load',code,config,cache});
   }
-  call<T>(method:string,args:Record<string,unknown>={}):Promise<T>{return this.send({kind:'call',method,args});}
+  call<T>(method:string,args:Record<string,unknown>={}):Promise<T>{return this.send<T>({kind:'call',method,args});}
   stop(message='已切换视频源') {this.closed=true;this.worker.terminate();for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(new Error(message));}this.pending.clear();}
 }
 

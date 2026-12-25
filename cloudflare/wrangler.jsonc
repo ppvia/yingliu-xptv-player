@@ -9,5 +9,7 @@
     "run_worker_first": true,
     "not_found_handling": "single-page-application"
   },
+  // Public site: pages, covers and the source relay for the hosts below need no password.
+  "vars": { "PUBLIC_SITE": "1", "PUBLIC_RELAY_HOSTS": "huangguoai.com" },
   "observability": { "enabled": false }
 }

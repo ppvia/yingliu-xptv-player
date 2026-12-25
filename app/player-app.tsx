@@ -60,14 +60,17 @@ const idle=(task:()=>void)=>{const w=window as Window&{requestIdleCallback?:(cb:
 const loadPlayer=()=>import('@/lib/hls-player');
 
 function Poster({card,eager}:{card:{vod_name:string;vod_pic?:string};eager?:boolean}){
-  const [src,setSrc]=useState('');
-  const [failed,setFailed]=useState(false);
+  // The loaded address is stored with the picture it belongs to, so a poster
+  // reused for another drama never shows the previous cover.
+  const [loaded,setLoaded]=useState({picture:'',src:'',failed:false});
   const box=useRef<HTMLDivElement>(null);
   const picture=card.vod_pic&&safeHttp(card.vod_pic)?card.vod_pic:'';
+  const src=loaded.picture===picture?loaded.src:'';
+  const failed=loaded.picture===picture&&loaded.failed;
   // Covers are fetched only when the poster is about to scroll into view.
   useEffect(()=>{
-    setSrc('');setFailed(false);if(!picture)return;
-    let alive=true;const load=()=>{void coverSource(picture).then(url=>{if(alive)setSrc(url);});};
+    if(!picture)return;
+    let alive=true;const load=()=>{void coverSource(picture).then(url=>{if(alive)setLoaded({picture,src:url,failed:false});});};
     const el=box.current;
     if(eager||!el||typeof IntersectionObserver==='undefined'){load();return()=>{alive=false;};}
     const observer=new IntersectionObserver(entries=>{if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();load();}},{rootMargin:'500px'});
@@ -75,7 +78,7 @@ function Poster({card,eager}:{card:{vod_name:string;vod_pic?:string};eager?:bool
     return()=>{alive=false;observer.disconnect();};
   },[picture,eager]);
   return <div className="poster" ref={box}>
-    {src&&!failed?<img src={src} alt={card.vod_name} width={300} height={450} decoding="async" onError={()=>setFailed(true)}/>:(!picture||failed)&&<Film className="poster-blank" size={36} strokeWidth={1}/>}
+    {src&&!failed?<img src={src} alt={card.vod_name} width={300} height={450} decoding="async" onError={()=>setLoaded({picture,src,failed:true})}/>:(!picture||failed)&&<Film className="poster-blank" size={36} strokeWidth={1}/>}
     <span className="poster-play"><Play size={30} fill="currentColor"/></span>
   </div>;
 }
@@ -103,7 +106,7 @@ export default function PlayerApp(){
   const [listError,setListError]=useState('');
   const [cardsSource,setCardsSource]=useState('');
   const [query,setQuery]=useState(route.view==='home'?route.term:'');
-  const [history,setHistory]=useState<Watched[]>([]);
+  const [history,setHistory]=useState<Watched[]>(()=>typeof window==='undefined'?[]:readHistory());
   // Watch page
   const [card,setCard]=useState<Card|null>(null);
   const [groups,setGroups]=useState<TrackGroup[]>([]);
@@ -262,7 +265,7 @@ export default function PlayerApp(){
       if(!Array.isArray(result.urls)||!result.urls.length)throw new Error('未解析到播放地址。此源可能已失效或需要观看权限。');
       if(result.urls.some(url=>typeof url!=='string'||!safeHttp(url)))throw new Error('源返回非 HTTP 播放地址，网页版暂不支持此协议。');
       setPlayInfo(result);
-      saveWatched({source:source.id,id:String(item.vod_id),name:item.vod_name,pic:item.vod_pic,ext:item.ext,group:groupIndex,episode:index,episodeName:track.name,total:list[groupIndex].tracks.length,position,duration:0,at:Date.now()});
+      saveWatched({source:source.id,id:String(item.vod_id),name:item.vod_name,pic:item.vod_pic,ext:item.ext,group:groupIndex,episode:index,episodeName:track.name,total:list[groupIndex].tracks.length,position,duration:0});
     }catch(e){if(token===playToken.current&&page===watchToken.current)setPlayError(message(e));}
     finally{if(token===playToken.current&&page===watchToken.current)setResolving(false);}
   }
@@ -325,7 +328,6 @@ export default function PlayerApp(){
     try{window.history.scrollRestoration='manual';}catch{}
     const initial=routeRef.current;const href=hrefFor(initial);
     if(initial.view==='home'&&href!==window.location.pathname+window.location.search)window.history.replaceState(null,'',href);
-    setHistory(readHistory());
     const onPop=()=>{restoreScroll.current=true;setRoute(parseRoute(window.location));};
     window.addEventListener('popstate',onPop);
     return()=>{window.removeEventListener('popstate',onPop);session.current?.client.stop();};
@@ -368,7 +370,7 @@ export default function PlayerApp(){
       if(now.view!=='watch'||!state.card||state.episode<0||Date.now()-savedAt.current<4000)return;
       savedAt.current=Date.now();
       const tracks=state.groups[state.group]?.tracks||[];
-      saveWatched({source:now.source,id:now.id,name:state.card.vod_name,pic:state.card.vod_pic,ext:state.card.ext,group:state.group,episode:state.episode,episodeName:tracks[state.episode]?.name,total:tracks.length,position:el.currentTime,duration:Number.isFinite(el.duration)?el.duration:0,at:Date.now()});
+      saveWatched({source:now.source,id:now.id,name:state.card.vod_name,pic:state.card.vod_pic,ext:state.card.ext,group:state.group,episode:state.episode,episodeName:tracks[state.episode]?.name,total:tracks.length,position:el.currentTime,duration:Number.isFinite(el.duration)?el.duration:0});
     };
     el.addEventListener('playing',started);el.addEventListener('canplay',ready,{once:true});el.addEventListener('error',failed);el.addEventListener('timeupdate',progress);
     const primed=routeRef.current.view==='watch'&&(routeRef.current as WatchRoute).source==='huangguo';

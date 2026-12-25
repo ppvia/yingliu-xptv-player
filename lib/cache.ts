@@ -56,9 +56,9 @@ export type Watched={
 const HISTORY_LIMIT=24;
 export function readHistory():Watched[]{const list=readSetting<Watched[]>('history',[]);return Array.isArray(list)?list:[];}
 export function findWatched(source:string,id:string){return readHistory().find(item=>item.source===source&&item.id===id)||null;}
-export function saveWatched(entry:Watched){
+export function saveWatched(entry:Omit<Watched,'at'>){
   const rest=readHistory().filter(item=>!(item.source===entry.source&&item.id===entry.id));
-  writeSetting('history',[entry,...rest].slice(0,HISTORY_LIMIT));
+  writeSetting('history',[{...entry,at:Date.now()},...rest].slice(0,HISTORY_LIMIT));
 }
 export function removeWatched(source:string,id:string){
   writeSetting('history',readHistory().filter(item=>!(item.source===source&&item.id===id)));

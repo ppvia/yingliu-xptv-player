@@ -1,5 +1,5 @@
 import {handlePlayerAPI} from '../lib/player-api';
-interface Env { ASSETS:{fetch:(r:Request)=>Promise<Response>}; PLAYER_ACCESS_KEY?:string; PUBLIC_SITE?:string; }
+interface Env { ASSETS:{fetch:(r:Request)=>Promise<Response>}; PLAYER_ACCESS_KEY?:string; PUBLIC_SITE?:string; PUBLIC_RELAY_HOSTS?:string; }
 interface Context { waitUntil(promise:Promise<unknown>):void; }
 const SITE='映流';
 const escapeHTML=(text:string)=>text.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -8,6 +8,14 @@ async function passwordMatches(request:Request,key:string){
   const enc=new TextEncoder();const a=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(password)));const b=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(key)));
   let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
   return !diff;
+}
+// True when an anonymous relay request targets one of the allowed source hosts.
+async function relayAllowed(request:Request,hosts:string){
+  try{
+    if(request.method!=='POST'||Number(request.headers.get('content-length')||0)>128*1024)return false;
+    const target=new URL(String((JSON.parse(await request.clone().text()) as {url?:string}).url||'')).hostname.toLowerCase();
+    return hosts.split(',').map(host=>host.trim().toLowerCase()).filter(Boolean).some(host=>target===host||target.endsWith('.'+host));
+  }catch{return false;}
 }
 // The page is one static file. Fill in the share metadata per URL so a link
 // to a drama shows that drama's name when it is pasted into a chat app.
@@ -29,12 +37,14 @@ export default {
   async fetch(request:Request,env:Env,ctx:Context){
     const url=new URL(request.url);const path=url.pathname;const api=path.startsWith('/api/');
     // PUBLIC_SITE=1 opens the page, covers and extension scripts to everyone so
-    // links can be shared and previewed. The network and media relays always
-    // stay behind the password: they must not become an anonymous proxy.
+    // links can be shared and previewed. The network relay is opened only for
+    // the hosts the built-in sources need (PUBLIC_RELAY_HOSTS); any other
+    // target, and the media relay, still require the password, so the Worker
+    // never becomes an anonymous proxy.
     const publicSite=env.PUBLIC_SITE==='1';
     if(path==='/robots.txt')return new Response(publicSite?`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /play\n`:`User-agent: *\nDisallow: /\n`,{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'max-age=3600'}});
     if(!env.PLAYER_ACCESS_KEY)return new Response('请先配置 PLAYER_ACCESS_KEY 后再使用播放器。',{status:503});
-    const open=publicSite&&(!api||path==='/api/image'||path==='/api/source');
+    const open=publicSite&&(!api||path==='/api/image'||path==='/api/source'||(path==='/api/network'&&await relayAllowed(request,env.PUBLIC_RELAY_HOSTS||'huangguoai.com')));
     if(!open&&!await passwordMatches(request,env.PLAYER_ACCESS_KEY))return new Response('需要访问密码。用户名可填写 player。',{status:401,headers:{'WWW-Authenticate':'Basic realm="Yingliu Player", charset="UTF-8"','Cache-Control':'no-store'}});
     let response:Response;
     if(api){

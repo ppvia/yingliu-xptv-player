@@ -31,14 +31,20 @@ async function cacheFirst(request,cacheName,limit){
   }
   return response;
 }
-// Show the stored shell at once and fetch a newer one for the next visit.
+// Show the stored shell at once and fetch a newer one in the background. If
+// the site was redeployed since the stored copy, tell the page so it can
+// reload into the new version instead of showing the old one for a whole visit.
 async function shell(event){
   const cache=await caches.open(SHELL);
-  const update=fetch('/',{credentials:'same-origin'}).then(response=>{
-    if(response.ok&&(response.headers.get('content-type')||'').includes('text/html'))return cache.put('/',response.clone()).then(()=>response);
+  const hit=await caches.match('/');
+  const before=hit?await hit.clone().text():'';
+  const update=fetch('/',{credentials:'same-origin'}).then(async response=>{
+    if(!response.ok||!(response.headers.get('content-type')||'').includes('text/html'))return response;
+    const text=await response.clone().text();
+    await cache.put('/',response.clone());
+    if(before&&text!==before&&event.resultingClientId){const client=await self.clients.get(event.resultingClientId);client?.postMessage('yl-update');}
     return response;
   });
-  const hit=await caches.match('/');
   if(hit){event.waitUntil(update.catch(()=>{}));return hit;}
   return update.catch(()=>fetch(event.request));
 }

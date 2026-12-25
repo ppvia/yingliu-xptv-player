@@ -485,8 +485,6 @@ export default function PlayerApp(){
       </section>}
     </main>}
 
-    <footer className="footer"><span>{SITE} · 免费短剧在线观看</span><span>内容来自对应视频源，本站不存储任何视频文件</span></footer>
-
     {toast&&<div className="toast" role="status"><Check size={15}/>{toast}</div>}
   </div>;
 }

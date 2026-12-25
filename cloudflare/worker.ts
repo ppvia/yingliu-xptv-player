@@ -42,7 +42,7 @@ export default {
     // target, and the media relay, still require the password, so the Worker
     // never becomes an anonymous proxy.
     const publicSite=env.PUBLIC_SITE==='1';
-    if(path==='/robots.txt')return new Response(publicSite?`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /play\n`:`User-agent: *\nDisallow: /\n`,{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'max-age=3600'}});
+    if(path==='/robots.txt')return new Response(publicSite?`User-agent: *\nAllow: /\nDisallow: /api/\n`:`User-agent: *\nDisallow: /\n`,{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'max-age=3600'}});
     if(!env.PLAYER_ACCESS_KEY)return new Response('请先配置 PLAYER_ACCESS_KEY 后再使用播放器。',{status:503});
     const open=publicSite&&(!api||path==='/api/image'||path==='/api/source'||(path==='/api/network'&&await relayAllowed(request,env.PUBLIC_RELAY_HOSTS||'huangguoai.com')));
     if(!open&&!await passwordMatches(request,env.PLAYER_ACCESS_KEY))return new Response('需要访问密码。用户名可填写 player。',{status:401,headers:{'WWW-Authenticate':'Basic realm="Yingliu Player", charset="UTF-8"','Cache-Control':'no-store'}});

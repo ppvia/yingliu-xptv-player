@@ -1,6 +1,6 @@
 'use client';
-import {useEffect,useLayoutEffect,useRef,useState,type MouseEvent,type ReactNode} from 'react';
-import {ArrowUpRight,Check,ChevronLeft,Copy,Film,History,Link2,LoaderCircle,Play,RefreshCw,Search,Share2,X} from 'lucide-react';
+import {useEffect,useLayoutEffect,useRef,useState,type MouseEvent} from 'react';
+import {ArrowUpRight,Check,ChevronLeft,Film,History,LoaderCircle,Play,RefreshCw,Search,Share2,X} from 'lucide-react';
 import {ExtensionClient,sources,safeHttp,type Source,type SourceConfig,type Card,type Track,type TrackGroup,type PlayInfo} from '@/lib/extension-client';
 import {coverSource} from '@/lib/covers';
 import {readCache,writeCache,readSetting,writeSetting,readHistory,findWatched,saveWatched,removeWatched,type Watched} from '@/lib/cache';
@@ -16,8 +16,7 @@ type Ext=Record<string,unknown>;
 type Tab={name:string;ext?:Ext};
 type HomeRoute={view:'home';source:string;cat:number;term:string};
 type WatchRoute={view:'watch';source:string;id:string;name:string;ext?:Ext;ep:number};
-type PlayRoute={view:'play';url:string};
-type Route=HomeRoute|WatchRoute|PlayRoute;
+type Route=HomeRoute|WatchRoute;
 
 const message=(e:unknown)=>e instanceof Error?e.message:String(e);
 const sourceById=(id:string)=>sources.find(s=>s.id===id)||sources[0];
@@ -32,13 +31,11 @@ function parseRoute(location:{pathname:string;search:string},boot=false):Route{
     const ep=parseInt(query.get('ep')||'',10);
     return {view:'watch',source:parts[1],id:parts[2],name:(query.get('n')||'').slice(0,80),ext,ep:ep>0?ep-1:-1};
   }
-  if(parts[0]==='play'){const url=query.get('url')||'';if(safeHttp(url))return {view:'play',url};}
   // A bare "/" on a fresh visit reopens the source used last time.
   const remembered=boot&&!location.search?readSetting('source',sources[0].id):sources[0].id;
   return {view:'home',source:sourceById(query.get('s')||remembered).id,cat:Math.max(0,parseInt(query.get('c')||'0',10)||0),term:(query.get('q')||'').trim().slice(0,60)};
 }
 function hrefFor(route:Route){
-  if(route.view==='play')return '/play?'+new URLSearchParams({url:route.url});
   const query=new URLSearchParams();
   if(route.view==='watch'){
     if(route.name)query.set('n',route.name);
@@ -83,18 +80,6 @@ function Poster({card,eager}:{card:{vod_name:string;vod_pic?:string};eager?:bool
   </div>;
 }
 
-function Modal({title,note,onClose,children}:{title:string;note:string;onClose:()=>void;children:ReactNode}){
-  const ref=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{const el=ref.current;if(el&&!el.open)el.showModal();},[]);
-  return <dialog ref={ref} className="modal" onClose={onClose} onClick={event=>{if(event.target===ref.current)onClose();}}>
-    <div className="modal-body">
-      <button className="modal-close" aria-label="关闭" onClick={onClose}><X size={18}/></button>
-      <h2>{title}</h2><p className="modal-note">{note}</p>
-      {children}
-    </div>
-  </dialog>;
-}
-
 export default function PlayerApp(){
   const [route,setRoute]=useState<Route>(()=>typeof window==='undefined'?{view:'home',source:sources[0].id,cat:0,term:''}:parseRoute(window.location,true));
   // Catalog
@@ -119,10 +104,7 @@ export default function PlayerApp(){
   const [watchError,setWatchError]=useState('');
   const [playError,setPlayError]=useState('');
   const [videoState,setVideoState]=useState('');
-  // Dialogs and feedback
-  const [modal,setModal]=useState<'direct'|'url'|null>(null);
-  const [directURL,setDirectURL]=useState('');
-  const [modalError,setModalError]=useState('');
+  // Feedback
   const [toast,setToast]=useState('');
 
   const session=useRef<{id:string;client:ExtensionClient;ready:Promise<SourceConfig>}|null>(null);
@@ -141,9 +123,9 @@ export default function PlayerApp(){
   const video=useRef<HTMLVideoElement>(null);
   const sentinel=useRef<HTMLDivElement>(null);
 
-  const homeSource=sourceById(route.view==='home'?route.source:route.view==='watch'?route.source:readSetting('source',sources[0].id));
+  const homeSource=sourceById(route.source);
   const currentTracks=groups[group]?.tracks||[];
-  const currentURL=route.view==='play'?route.url:playInfo?.urls[line]||'';
+  const currentURL=playInfo?.urls[line]||'';
   const watching=route.view!=='home';
   // Latest values for callbacks that outlive a render (video events, timers).
   const live=useRef({card,groups,group,episode});
@@ -316,12 +298,6 @@ export default function PlayerApp(){
       await navigator.clipboard.writeText(`《${card.vod_name}》免费在线看全集 ${url}`);notify('分享链接已复制');
     }catch(e){if((e as Error).name!=='AbortError')notify('复制失败，请手动复制地址栏链接');}
   }
-  function playDirect(){
-    const url=directURL.trim();
-    if(!safeHttp(url)){setModalError('请填写完整的 HTTP/HTTPS 媒体地址');return;}
-    setModal(null);navigate({view:'play',url});
-  }
-  async function copyURL(){try{await navigator.clipboard.writeText(currentURL);notify('播放地址已复制');}catch{setModalError('复制失败，请手动选中地址复制。');}}
 
   // ---- effects -----------------------------------------------------------
   useEffect(()=>{
@@ -345,13 +321,11 @@ export default function PlayerApp(){
     void loadHome(route);
   },[route.view,homeDeps]);
 
-  const watchDeps=route.view==='watch'?`${route.source}|${route.id}`:route.view==='play'?route.url:'';
+  const watchDeps=route.view==='watch'?`${route.source}|${route.id}`:'';
   useIsoLayoutEffect(()=>{
     if(route.view==='home'){watchToken.current++;playToken.current++;setPlayInfo(null);return;}
     window.scrollTo(0,0);
-    if(route.view==='watch'){void openWatch(route);return;}
-    watchToken.current++;playToken.current++;resumeAt.current=0;
-    setCard({vod_id:'direct',vod_name:'链接播放'});setGroups([]);setEpisode(-1);setPlayInfo(null);setPlayError('');setWatchError('');setTracksLoading(false);setResolving(false);
+    void openWatch(route);
   },[route.view,watchDeps]);
 
   useEffect(()=>{
@@ -397,7 +371,6 @@ export default function PlayerApp(){
   const episodeName=episode>=0?currentTracks[episode]?.name||`第 ${episode+1} 集`:'';
   useEffect(()=>{
     document.title=route.view==='home'?(route.term?`“${route.term}”搜索结果 - ${SITE}短剧`:`${SITE} - ${homeSource.name}${TAGLINE}`)
-      :route.view==='play'?`链接播放 - ${SITE}`
       :card?.vod_name?`《${card.vod_name}》${episodeName}在线观看 - ${SITE}短剧`:`${SITE}短剧`;
   },[route,card?.vod_name,episodeName,homeSource.name]);
 
@@ -423,7 +396,6 @@ export default function PlayerApp(){
       <nav className="sources" aria-label="视频源">
         {sources.map(item=><button key={item.id} className={homeSource.id===item.id?'active':''} aria-current={homeSource.id===item.id?'true':undefined} onClick={()=>navigate({view:'home',source:item.id,cat:0,term:''})}>{item.name}</button>)}
       </nav>
-      <button className="icon-button" aria-label="粘贴链接播放" title="粘贴链接播放" onClick={()=>{setModalError('');setModal('direct');}}><Link2 size={18}/></button>
     </div></header>
 
     {!watching&&<main className="page">
@@ -490,7 +462,7 @@ export default function PlayerApp(){
           </select>}
           {currentTracks.length?<div className="episode-grid">
             {currentTracks.map((track:Track,index)=><button key={index} className={episode===index?'active':''} aria-current={episode===index?'true':undefined} onClick={()=>pickEpisode(index)}>{track.name||`第 ${index+1} 集`}</button>)}
-          </div>:<p className="episodes-empty">{tracksLoading?'正在获取剧集…':route.view==='play'?'链接播放没有选集。':'暂无剧集。'}</p>}
+          </div>:<p className="episodes-empty">{tracksLoading?'正在获取剧集…':'暂无剧集。'}</p>}
         </aside>
       </div>
       <div className="watch-info">
@@ -500,7 +472,6 @@ export default function PlayerApp(){
             {playInfo.urls.map((_,index)=><option key={index} value={index}>线路 {index+1}</option>)}
           </select>}
           {route.view==='watch'&&<button className="primary-button" onClick={()=>void share()}><Share2 size={15}/>分享</button>}
-          {currentURL&&<button className="ghost-button" onClick={()=>{setModalError('');setModal('url');}}><Link2 size={15}/>播放地址</button>}
         </div>
       </div>
       {currentURL&&playError&&<div className="notice" role="alert">{playError}{episode>=0&&<button className="ghost-button" onClick={()=>pickEpisode(episode)}>重新解析</button>}</div>}
@@ -516,21 +487,6 @@ export default function PlayerApp(){
 
     <footer className="footer"><span>{SITE} · 免费短剧在线观看</span><span>内容来自对应视频源，本站不存储任何视频文件</span></footer>
 
-    {modal==='direct'&&<Modal title="链接播放" note="粘贴你可以访问的 HLS（m3u8）或 MP4 媒体地址，浏览器会直接请求它。" onClose={()=>setModal(null)}>
-      <form onSubmit={event=>{event.preventDefault();playDirect();}}>
-        <input className="field" aria-label="媒体地址" autoFocus value={directURL} onChange={event=>setDirectURL(event.target.value)} placeholder="https://…/video.m3u8"/>
-        {modalError&&<p className="modal-error" role="alert">{modalError}</p>}
-        <div className="modal-actions"><button className="primary-button"><Play size={15}/>开始播放</button></div>
-      </form>
-    </Modal>}
-    {modal==='url'&&<Modal title="播放地址" note="这是视频源解析得到的原始地址，通常有时效限制。" onClose={()=>setModal(null)}>
-      <p className="raw-url">{currentURL}</p>
-      {modalError&&<p className="modal-error" role="alert">{modalError}</p>}
-      <div className="modal-actions">
-        <button className="ghost-button" onClick={()=>void copyURL()}><Copy size={15}/>复制地址</button>
-        <a className="primary-button" href={currentURL} target="_blank" rel="noreferrer">打开原始地址<ArrowUpRight size={15}/></a>
-      </div>
-    </Modal>}
     {toast&&<div className="toast" role="status"><Check size={15}/>{toast}</div>}
   </div>;
 }
